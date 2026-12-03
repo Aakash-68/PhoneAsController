@@ -19,6 +19,10 @@ export const HEARTBEAT = 0x80;
 export const PHASE = { DOWN: 0, MOVE: 1, UP: 2, RAW: 3 };
 export const SIZE = { PING: 13, PONG: 21, TOUCH: 28, PAD: 48, MOUSE: 31, KEY: 24, INPUT_ACK: 13 };
 export const MOUSE_BTN = { L: 1, R: 2, M: 4 };
+// The laptop acks touch-test inputs and every ACK_EVERY-th pad/mouse input (by seq), never heartbeats.
+// Acks only feed the latency readout; acking every packet doubled the Wi-Fi traffic.
+export const ACK_EVERY = 4;
+export const wantsAck = (kind, seq, heartbeat) => !heartbeat && (kind === KIND.TOUCH || seq % ACK_EVERY === 0);
 
 // Epoch milliseconds with sub-millisecond resolution, same timebase in browser and Node.
 export const now = () => performance.timeOrigin + performance.now();

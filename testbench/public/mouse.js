@@ -3,7 +3,7 @@
 //   2-finger tap = right click · 2-finger drag = scroll
 //   3-finger tap = open windows · 3-finger swipe up = desktop · left / right = next / previous desktop
 //   L / M / R buttons hold down (drag with another finger) · right strip = scroll
-import { MSG, KIND, HEARTBEAT, SIZE, MOUSE_BTN, fmt, summarize, now } from './common.js';
+import { MSG, KIND, HEARTBEAT, SIZE, MOUSE_BTN, fmt, summarize, now, wantsAck } from './common.js';
 import { $, capture, show, isOpen, MOVE_EVENT, load, save, openOverlay, closeOverlay } from './overlay.js';
 import { link, nextSeq, trackAck, acks, server, onServerStatus } from './net.js';
 
@@ -29,7 +29,7 @@ function send(dx, dy, wheel, hwheel, tEvent, heartbeat = false) {
   buf.setInt16(29, i16(hwheel), true);
   link.sendBinary(buf.buffer);
   st.sent++;
-  if (!heartbeat) trackAck(seq, tEvent ?? tSend, tSend);
+  if (wantsAck(KIND.MOUSE, seq, heartbeat)) trackAck(seq, tEvent ?? tSend, tSend);
 }
 const stamp = (e) => performance.timeOrigin + e.timeStamp;
 
@@ -181,8 +181,9 @@ function renderPermission() {
 onServerStatus(renderPermission);
 renderPermission();
 
+let infoFrame = 0;
 export function renderMouse() {
-  if (!isOpen(mouseEl)) return;
+  if (!isOpen(mouseEl) || infoFrame++ % 20) return;   // text stats a few times a second
   const a = summarize(acks.ackRtt.values());
-  $('mouseInfo').textContent = `${link.mode} · ack RTT p50 ${fmt(a?.p50)} ms · packets ${st.sent} · sens ${fmt(mouse.sens, 1)}`;
+  $('mouseInfo').textContent = `${link.transport} · ack RTT p50 ${fmt(a?.p50)} ms · packets ${st.sent} · sens ${fmt(mouse.sens, 1)}`;
 }

@@ -15,7 +15,7 @@ import util from 'node:util';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import selfsigned from 'selfsigned';
-import { MSG, KIND, HEARTBEAT, SIZE, Ring, summarize, now } from './public/common.js';
+import { MSG, KIND, HEARTBEAT, SIZE, Ring, summarize, now, wantsAck } from './public/common.js';
 import { APP_DIR, DATA_DIR, readJson, writeJson } from './paths.js';
 import * as vigem from './vigem.js';
 import * as players from './players.js';
@@ -279,11 +279,13 @@ function onBinary(s, data, reply) {
     if (kind === KIND.PAD && b.length >= SIZE.PAD) vigem.report(s, b);
     else if (kind === KIND.MOUSE && b.length >= SIZE.MOUSE) applyMouse(s, b);
     else if (kind === KIND.KEY && b.length >= SIZE.KEY) applyKey(s, b);
-    const ack = Buffer.allocUnsafe(SIZE.INPUT_ACK);
-    ack[0] = MSG.INPUT_ACK;
-    b.copy(ack, 1, 2, 6);    // seq
-    b.copy(ack, 5, 14, 22);  // tSend
-    reply(ack);
+    if (wantsAck(kind, b.readUInt32LE(2), b[1] & HEARTBEAT)) {   // sampled: see common.js
+      const ack = Buffer.allocUnsafe(SIZE.INPUT_ACK);
+      ack[0] = MSG.INPUT_ACK;
+      b.copy(ack, 1, 2, 6);    // seq
+      b.copy(ack, 5, 14, 22);  // tSend
+      reply(ack);
+    }
     recordInput(s, b, tRecv);
   }
 }
@@ -334,13 +336,13 @@ function onText(s, msg) {
       break;
     }
     case 'reset':
-      s.oneWay.clear(); s.pipeline.clear(); s.rate.clear(); s.inputs = 0; s.pings = 0;
+      s.oneWay.clear(); s.pipeline.clear(); s.rate.clear(); s.inputs = 0; s.pings = 0; s.stats = null;
       break;
     case 'shortcut':
       applyShortcut(s, msg.name);
       break;
     case 'transport':
-      s.transport = msg.transport;
+      s.transport = msg.transport === 'rtc' ? 'rtc' : 'ws';
       break;
     case 'mode':
       s.mode = String(msg.mode).slice(0, 16);
@@ -456,8 +458,22 @@ function broadcast(obj) {
   const msg = JSON.stringify(obj);
   for (const d of dashboards) if (d.readyState === 1) d.send(msg);
 }
+// The latency statistics sort thousands of samples per phone. They share this thread with the
+// input path, so they are refreshed 4 times a second rather than on every 30 Hz tick.
+const STATS_EVERY = 8;
+let feedTick = 0;
+function statsOf(s) {
+  if (!s.stats || feedTick % STATS_EVERY === 0) {
+    s.stats = {
+      oneWay: summarize(s.oneWay.values()), pipeline: summarize(s.pipeline.values()), interval: summarize(s.rate.values()),
+      oneWaySamples: Array.from(s.oneWay.values().slice(-500)),
+    };
+  }
+  return s.stats;
+}
 setInterval(() => {
   if (!dashboards.size) return;
+  feedTick++;
   broadcast({
     type: 'state',
     mouse: { allowed: mouseAllowed, available: !!mouseEvent },
@@ -469,8 +485,7 @@ setInterval(() => {
       mode: s.mode, mouse: s.mouse, vslot: s.vslot ?? null, vplugged: s.vplugged ?? null,
       id: s.id, ua: s.ua, iface: s.iface, secure: s.secure, transport: s.transport, rtcState: s.rtcState,
       offset: s.offset, syncRtt: s.syncRtt, inputs: s.inputs, pings: s.pings,
-      oneWay: summarize(s.oneWay.values()), pipeline: summarize(s.pipeline.values()), interval: summarize(s.rate.values()),
-      oneWaySamples: Array.from(s.oneWay.values().slice(-500)),
+      ...statsOf(s),
       touches: s.touches, pad: s.pad, idleMs: s.lastInputAt ? now() - s.lastInputAt : null,
     })),
   });

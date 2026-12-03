@@ -4,15 +4,22 @@ import { inApp, nativeCall } from './native.js';
 
 const $ = (id) => document.getElementById(id);
 
+// Default is WebRTC: unordered, no retransmits, so one lost Wi-Fi packet never holds up the ones
+// behind it the way TCP (WebSocket) does; that stall was the occasional 100-300 ms hitch.
+// Until the channel opens, or if it can't (no UDP through a firewall), input goes over the WebSocket.
+const savedMode = (() => { try { return localStorage.getItem('transport'); } catch { return null; } })();
 export const link = {
-  ws: null, pc: null, dc: null, mode: 'ws',
+  ws: null, pc: null, dc: null, mode: savedMode === 'ws' ? 'ws' : 'rtc',
+  get rtcOpen() { return this.mode === 'rtc' && this.dc?.readyState === 'open'; },
   sendBinary(buf) {
-    if (this.mode === 'rtc' && this.dc?.readyState === 'open') this.dc.send(buf);
+    if (this.rtcOpen) this.dc.send(buf);
     else if (this.ws?.readyState === 1) this.ws.send(buf);
   },
   sendJson(o) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(o)); },
-  get ready() { return this.mode === 'rtc' ? this.dc?.readyState === 'open' : this.ws?.readyState === 1; },
+  get ready() { return this.rtcOpen || this.ws?.readyState === 1; },
+  get transport() { return this.rtcOpen ? 'rtc' : 'ws'; },   // the path packets are really taking
 };
+const reportTransport = () => link.sendJson({ type: 'transport', transport: link.transport });
 
 // Laptop-side state pushed to us (mouse permission etc.).
 export const server = { mouseAllowed: false, mouseAvailable: false };
@@ -128,7 +135,7 @@ function connectWs() {
     $('wsDot').classList.add('on');
     link.sendJson({ type: 'join', deviceId });
     if (link.mode === 'rtc') startRtc();
-    link.sendJson({ type: 'transport', transport: link.mode });
+    reportTransport();
     for (const fn of reconnectListeners) fn();
   };
   ws.onclose = () => {
@@ -156,7 +163,7 @@ function connectWs() {
     }
     else if (m.type === 'rtc-answer') link.pc?.setRemoteDescription({ type: 'answer', sdp: m.sdp });
     else if (m.type === 'rtc-candidate') link.pc?.addIceCandidate({ candidate: m.candidate, sdpMid: m.mid }).catch(() => {});
-    else if (m.type === 'rtc-error') alert(m.error);
+    else if (m.type === 'rtc-error') { console.warn(m.error); link.pc?.close(); link.pc = link.dc = null; reportTransport(); }   // stay on the WebSocket
   };
 }
 const reconnectListeners = new Set();
@@ -170,8 +177,8 @@ async function startRtc() {
   const dc = pc.createDataChannel('input', { ordered: false, maxRetransmits: 0 });
   dc.binaryType = 'arraybuffer';
   link.dc = dc;
-  dc.onopen = () => $('rtcDot').classList.add('on');
-  dc.onclose = () => $('rtcDot').classList.remove('on');
+  dc.onopen = () => { $('rtcDot').classList.add('on'); sync.reset(); reportTransport(); };
+  dc.onclose = () => { $('rtcDot').classList.remove('on'); if (link.dc === dc) { sync.reset(); reportTransport(); } };
   dc.onmessage = (e) => onBinary(e.data);
   await pc.setLocalDescription(await pc.createOffer());
   // Offline LAN: host candidates only, gathering completes almost instantly.
@@ -189,11 +196,13 @@ export function reconnect() {
 }
 
 export function startNet() {
+  $('transport').value = link.mode;
   $('transport').onchange = (e) => {
     link.mode = e.target.value;
-    link.sendJson({ type: 'transport', transport: link.mode });
+    try { localStorage.setItem('transport', link.mode); } catch {}
     if (link.mode === 'rtc') startRtc();
     else { link.pc?.close(); link.pc = link.dc = null; $('rtcDot').classList.remove('on'); }
+    reportTransport();
     sync.reset();
   };
   setInterval(() => {

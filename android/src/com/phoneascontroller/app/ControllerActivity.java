@@ -7,6 +7,7 @@ import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.net.http.SslError;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -312,15 +313,39 @@ public class ControllerActivity extends Activity {
         if (hasFocus) applyImmersive();
     }
 
+    // Wi-Fi power saving parks the radio between bursts, which shows up as 50-200 ms input hitches.
+    // A low-latency lock turns it off, only while this screen is in front (Android drops it otherwise).
+    private WifiManager.WifiLock wifiLock;
+
+    @SuppressWarnings("deprecation")
+    private void holdWifi(boolean on) {
+        try {
+            if (on) {
+                if (wifiLock == null) {
+                    WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                    if (wm == null) return;
+                    int mode = Build.VERSION.SDK_INT >= 29 ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                    wifiLock = wm.createWifiLock(mode, "PhoneAsController:input");
+                    wifiLock.setReferenceCounted(false);
+                }
+                if (!wifiLock.isHeld()) wifiLock.acquire();
+            } else if (wifiLock != null && wifiLock.isHeld()) {
+                wifiLock.release();
+            }
+        } catch (RuntimeException ignored) { }   // never let a missing lock stop the controller
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         applyImmersive();
+        holdWifi(true);
         if (web != null) web.onResume();
     }
 
     @Override
     protected void onPause() {
+        holdWifi(false);
         setRumble(0);
         if (web != null) web.onPause();
         super.onPause();
@@ -328,6 +353,7 @@ public class ControllerActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        holdWifi(false);
         main.removeCallbacksAndMessages(null);
         setRumble(0);
         if (web != null) {

@@ -81,8 +81,8 @@ $('pingStart').onclick = async () => {
   const s = summarize(ping.samples);
   if (!s) return;
   const loss = (1 - s.n / sent) * 100;
-  link.sendJson({ type: 'run', run: { kind: 'ping', transport: link.mode, rate, sent, loss, ...s } });
-  $('runs').insertAdjacentHTML('afterbegin', `<tr><td>${link.mode}</td><td>${rate}</td><td>${fmt(s.p50)}</td><td>${fmt(s.p95)}</td><td>${fmt(s.p99)}</td><td>${fmt(s.max)}</td><td>${fmt(s.jitter)}</td><td>${fmt(loss, 1)}%</td></tr>`);
+  link.sendJson({ type: 'run', run: { kind: 'ping', transport: link.transport, rate, sent, loss, ...s } });
+  $('runs').insertAdjacentHTML('afterbegin', `<tr><td>${link.transport}</td><td>${rate}</td><td>${fmt(s.p50)}</td><td>${fmt(s.p95)}</td><td>${fmt(s.p99)}</td><td>${fmt(s.max)}</td><td>${fmt(s.jitter)}</td><td>${fmt(loss, 1)}%</td></tr>`);
 };
 
 // ---------- touch test ----------

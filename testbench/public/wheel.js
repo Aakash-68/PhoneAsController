@@ -255,6 +255,7 @@ for (const [id, key] of Object.entries(FIELDS)) {
 renderSettings();
 
 // ---------- render ----------
+let infoFrame = 0;
 export function renderWheel() {
   if (!$('view-wheelinfo').classList.contains('hidden') && wheel.source === 'tilt') {
     $('wheelLive').textContent = motion.raw == null
@@ -262,9 +263,11 @@ export function renderWheel() {
       : `roll ${fmt(motion.raw, 1)}° → steer ${Math.round(steerFromTilt(motion.raw - wheel.zero) * 100)}% (open the wheel to centre it)`;
   }
   if (!isOpen(wheelEl)) return;
-  const a = summarize(acks.ackRtt.values());
-  const warn = wheel.source === 'tilt' && motion.raw == null ? ` · ${MOTION_HELP}` : '';
-  $('wheelInfo').textContent = `${link.mode} · ack RTT p50 ${fmt(a?.p50)} ms · gas ${Math.round(gp.r2 * 100)}% · brake ${Math.round(gp.l2 * 100)}%${warn}`;
+  if (infoFrame++ % 20 === 0) {   // text stats a few times a second, not every frame
+    const a = summarize(acks.ackRtt.values());
+    const warn = wheel.source === 'tilt' && motion.raw == null ? ` · ${MOTION_HELP}` : '';
+    $('wheelInfo').textContent = `${link.transport} · ack RTT p50 ${fmt(a?.p50)} ms · gas ${Math.round(gp.r2 * 100)}% · brake ${Math.round(gp.l2 * 100)}%${warn}`;
+  }
   renderHud();
   for (const p of Object.values(pedals)) p.el.style.setProperty('--fill', `${p.value * 100}%`);
 }

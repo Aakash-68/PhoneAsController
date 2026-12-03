@@ -83,7 +83,13 @@ padEl.addEventListener('pointerup', release);
 padEl.addEventListener('pointercancel', release);
 padEl.addEventListener('contextmenu', (e) => e.preventDefault());
 
-onMotion((e) => { if (isOpen(padEl)) commit(e); });
+// The sensor fires 100-200 times a second; only a change in the tilt triggers is worth a packet.
+onMotion((e) => {
+  if (!isOpen(padEl)) return;
+  const l2 = gp.l2, r2 = gp.r2;
+  updateTriggers();
+  if (Math.abs(gp.l2 - l2) >= 1 / 255 || Math.abs(gp.r2 - r2) >= 1 / 255) { detents(); sendPad(false, stamp(e)); }
+});
 
 // ---------- open / close ----------
 export async function openPad() {
@@ -108,18 +114,20 @@ $('padClose').onclick = () => closeOverlay();
 $('padZero').onclick = zeroTilt;
 
 // ---------- render (called every frame) ----------
+let infoFrame = 0;
 export function renderPad() {
   renderTiltLive();
   if (!isOpen(padEl)) return;
   renderPadVisuals();
-  const a = summarize(acks.ackRtt.values());
-  $('padInfo').textContent = `${link.mode} · sent ${gp.sent} · ack RTT p50 ${fmt(a?.p50)} ms · ${motionText()}`;
   for (const [id, v] of [['l2Btn', gp.l2], ['r2Btn', gp.r2]]) {
     const el = $(id);
     el.style.setProperty('--v', v.toFixed(3));
     el.classList.toggle('active', v > 0.02);
     el.querySelector('.tv').textContent = `${Math.round(v * 100)}%`;
   }
+  if (infoFrame++ % 20) return;   // text stats a few times a second, not every frame
+  const a = summarize(acks.ackRtt.values());
+  $('padInfo').textContent = `${link.transport} · sent ${gp.sent} · ack RTT p50 ${fmt(a?.p50)} ms · ${motionText()}`;
 }
 // Unused here but kept for callers that read the tilt state directly.
 export { tilt, motion };

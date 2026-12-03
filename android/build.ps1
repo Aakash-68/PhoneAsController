@@ -3,8 +3,8 @@ $ErrorActionPreference = 'Stop'
 
 # ---- App identity (single source of truth) ----
 $Package     = 'com.phoneascontroller.app'
-$VersionCode = 1
-$VersionName = '1.0'
+$VersionCode = 2
+$VersionName = '1.1'
 $MinSdk      = 26
 $TargetSdk   = 35
 

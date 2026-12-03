@@ -1,5 +1,5 @@
 // The virtual controller state shared by the pad and wheel screens, and its wire packet.
-import { MSG, KIND, HEARTBEAT, SIZE, now } from './common.js';
+import { MSG, KIND, HEARTBEAT, SIZE, now, wantsAck } from './common.js';
 import { link, nextSeq, trackAck, me } from './net.js';
 import { motion } from './motion.js';
 
@@ -20,8 +20,15 @@ function shape(x, y, i) {
 }
 const trig = (v) => Math.min(1, v * (me.tune?.trig ?? 1));
 const buf = new DataView(new ArrayBuffer(SIZE.PAD));
+// Heartbeats only fill gaps: while fingers or tilt are already sending, they add packets
+// (and Wi-Fi airtime) without new information. 8 ms = 125 Hz floor when idle.
+const HEARTBEAT_GAP_MS = 8;
+let lastSendAt = 0;
 
 export function sendPad(heartbeat, tEvent) {
+  const t = performance.now();
+  if (heartbeat && t - lastSendAt < HEARTBEAT_GAP_MS) return;
+  lastSendAt = t;
   const tSend = now(), seq = nextSeq();
   buf.setUint8(0, MSG.INPUT);
   buf.setUint8(1, KIND.PAD | (heartbeat ? HEARTBEAT : 0));
@@ -43,7 +50,7 @@ export function sendPad(heartbeat, tEvent) {
   }
   link.sendBinary(buf.buffer);
   gp.sent++;
-  if (!heartbeat) trackAck(seq, tEvent ?? tSend, tSend);
+  if (wantsAck(KIND.PAD, seq, heartbeat)) trackAck(seq, tEvent ?? tSend, tSend);
 }
 
 export function resetPad() {
